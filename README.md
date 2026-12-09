@@ -40,3 +40,24 @@ chain breaking.
 
 `keys/receipt-signing.pub.pem`, Ed25519, key id `receipt-signing-v1`. The private
 key is held at mode 0600 outside this repository.
+
+## Hybrid signatures
+
+From record 47 (2026-12-11) every record carries two signatures over the same
+canonical payload: Ed25519 and ML-DSA-65. Both must verify. The second exists so
+the authorship claim outlives the retirement of the classical algorithm; it is
+not a fallback and a record cannot be issued with one half missing.
+
+Records 1 to 46 are Ed25519 only and still verify. Nothing was re-signed, because
+rewriting a sealed record is the exact failure the chain exists to catch.
+
+Verifying the post-quantum half needs one extra package:
+
+```
+python -m venv .venv && .venv/bin/pip install pqcrypto
+.venv/bin/python tools/verify.py
+```
+
+`keys/receipt-ml-dsa-65.pub`, ML-DSA-65, key id `receipt-ml-dsa-65-v1`. The
+private half is held at mode 0600 outside this repository. A machine without
+pqcrypto fails loudly rather than reporting the classical half as sufficient.

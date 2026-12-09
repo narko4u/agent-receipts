@@ -22,6 +22,7 @@ import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PUB = ROOT / "keys" / "receipt-signing.pub.pem"
+PUB_PQ = ROOT / "keys" / "receipt-ml-dsa-65.pub"
 
 
 def canonical(payload: dict) -> bytes:
@@ -43,6 +44,27 @@ def check_signature(payload: dict, sig_b64: str) -> bool:
             capture_output=True, text=True,
         )
         return done.returncode == 0
+
+
+def check_pq(payload: dict, sig_b64: str) -> bool:
+    """ML-DSA-65 over the same canonical bytes.
+
+    Requires the pqcrypto package. A hybrid record whose second half cannot be
+    checked is a failure, never a pass on the classical half alone.
+    """
+    try:
+        from pqcrypto.sign import ml_dsa_65
+    except ImportError as exc:
+        raise SystemExit(
+            "this record carries a post-quantum signature and verifying it requires pqcrypto "
+            f"(pip install pqcrypto): {exc}"
+        ) from exc
+    if not PUB_PQ.exists():
+        raise SystemExit(f"post-quantum public key missing at {PUB_PQ}")
+    try:
+        return ml_dsa_65.verify(PUB_PQ.read_bytes(), canonical(payload), base64.b64decode(sig_b64)) is None
+    except Exception:
+        return False
 
 
 def check_remote(subject: dict):
@@ -78,7 +100,15 @@ def main(argv: list) -> int:
     for path in paths:
         env = json.loads(path.read_text(encoding="utf-8"))
         payload, sig = env["payload"], env["signature"]
-        ok_sig = check_signature(payload, sig["sig_b64"])
+        alg = sig.get("alg", "ed25519")
+        ok_ed = check_signature(payload, sig["sig_b64"])
+        if sig.get("pq_sig_b64"):
+            ok_pq = check_pq(payload, sig["pq_sig_b64"])
+            ok_sig = ok_ed and ok_pq
+            sig_detail = f"alg={alg} ed25519={ok_ed} ml_dsa_65={ok_pq}"
+        else:
+            ok_sig = ok_ed
+            sig_detail = f"alg={alg} (classical-only record)"
         chain_ok = payload.get("prev") == prev_digest
         seq_ok = payload.get("seq") == prev_seq + 1
         extra = ""
@@ -88,7 +118,7 @@ def main(argv: list) -> int:
         verdict = "OK" if (ok_sig and chain_ok and seq_ok) else "FAIL"
         if verdict == "FAIL":
             failures += 1
-        print(f"{verdict} {path.name} seq={payload.get('seq')} sig={ok_sig} chain={chain_ok} seq_contiguous={seq_ok}{extra}")
+        print(f"{verdict} {path.name} seq={payload.get('seq')} sig={ok_sig} {sig_detail} chain={chain_ok} seq_contiguous={seq_ok}{extra}")
         prev_digest = sha256_file(path)
         prev_seq = payload.get("seq", 0)
     print(f"{len(paths)} checked, {failures} failed")

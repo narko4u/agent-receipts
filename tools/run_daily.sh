@@ -6,9 +6,12 @@ cd /home/vault/work/agent-receipts
 mkdir -p logs
 day=$(date +%F)
 
-python3 tools/daily.py >> logs/daily.log 2>&1
+# pqcrypto lives in the repo venv, so hybrid signing needs that interpreter.
+if [ -x .venv/bin/python ]; then PY=.venv/bin/python; else PY=python3; fi
+
+"$PY" tools/daily.py >> logs/daily.log 2>&1
 daily_rc=$?
-python3 tools/verify.py --gh >> logs/daily.log 2>&1 || true
+"$PY" tools/verify.py --gh >> logs/daily.log 2>&1 || true
 
 if [ -n "$(git status --porcelain)" ]; then
   git add -A
@@ -26,7 +29,7 @@ if [ -f "queue/$day.posted" ]; then
 elif [ "${POST_ENABLED:-0}" != "1" ]; then
   status="not posted: awaiting approval (set POST_ENABLED=1 to publish)"
 else
-  python3 tools/post.py "queue/$day.txt" >> logs/post.log 2>&1
+  "$PY" tools/post.py "queue/$day.txt" >> logs/post.log 2>&1
   rc=$?
   case $rc in
     0) id=$(grep -o 'id=[0-9]*' logs/post.log | tail -1 | cut -d= -f2)

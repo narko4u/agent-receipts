@@ -1,8 +1,14 @@
 """Build, sign and chain an agent receipt.
 
-The signing key lives outside the repository, at ~/.hermes/keys/receipt-signing.pem
-(mode 0600). Only the public key is published. Signed bytes are the canonical
+The signing keys live outside the repository, at ~/.hermes/keys/
+(receipt-signing.pem for Ed25519, receipt-ml-dsa-65.key for ML-DSA-65, both 0600).
+Only the public halves are published under keys/. Signed bytes are the canonical
 JSON of the payload: sorted keys, no whitespace, UTF-8.
+
+Every record carries two signatures over the same bytes: Ed25519, which a stranger
+can check with openssl alone, and ML-DSA-65, so the authorship claim survives the
+retirement of the classical algorithm. Both must verify. Neither is a fallback for
+the other.
 """
 import base64
 import datetime as dt
@@ -15,7 +21,10 @@ import tempfile
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 KEY = pathlib.Path(os.environ.get("RECEIPT_KEY", str(pathlib.Path.home() / ".hermes/keys/receipt-signing.pem")))
+KEY_PQ = pathlib.Path(os.environ.get("RECEIPT_PQ_KEY", str(pathlib.Path.home() / ".hermes/keys/receipt-ml-dsa-65.key")))
 KEY_ID = "receipt-signing-v1"
+KEY_PQ_ID = "receipt-ml-dsa-65-v1"
+ALG = "ed25519+ml-dsa-65"
 
 
 def canonical(payload: dict) -> bytes:
@@ -39,6 +48,21 @@ def sign(payload: dict) -> str:
         return base64.b64encode(sig.read_bytes()).decode("ascii")
 
 
+def sign_pq(payload: dict) -> str:
+    """ML-DSA-65 over the same canonical bytes. Fails closed: no silent downgrade."""
+    try:
+        from pqcrypto.sign import ml_dsa_65
+    except ImportError as exc:  # pragma: no cover - environment guard
+        raise SystemExit(
+            "hybrid signing requires the pqcrypto package (run inside .venv); refusing to issue a "
+            f"classical-only record: {exc}"
+        ) from exc
+    if not KEY_PQ.exists():
+        raise SystemExit(f"ML-DSA signing key missing at {KEY_PQ}; refusing to issue a classical-only record")
+    signature = ml_dsa_65.sign(KEY_PQ.read_bytes(), canonical(payload))
+    return base64.b64encode(signature).decode("ascii")
+
+
 def receipts() -> list:
     return sorted((ROOT / "receipts").glob("*.json"))
 
@@ -58,7 +82,17 @@ def append(payload: dict) -> pathlib.Path:
     payload["seq"] = (prev_payload["seq"] + 1) if prev_payload else 1
     payload["prev"] = prev_digest
     payload.setdefault("issued_at", dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"))
-    envelope = {"payload": payload, "signature": {"alg": "ed25519", "key_id": KEY_ID, "sig_b64": sign(payload)}}
+    envelope = {
+        "payload": payload,
+        "signature": {
+            "alg": ALG,
+            "key_id": KEY_ID,
+            "sig_b64": sign(payload),
+            "pq_alg": "ml-dsa-65",
+            "pq_key_id": KEY_PQ_ID,
+            "pq_sig_b64": sign_pq(payload),
+        },
+    }
     day = payload["issued_at"][:10]
     out = ROOT / "receipts" / f"{day}.json"
     out.write_text(json.dumps(envelope, indent=2, sort_keys=True, ensure_ascii=False) + "\n", encoding="utf-8")
