@@ -23,6 +23,7 @@ import urllib.request
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 PUB = ROOT / "keys" / "receipt-signing.pub.pem"
 PUB_PQ = ROOT / "keys" / "receipt-ml-dsa-65.pub"
+PUB_HBS = ROOT / "keys" / "receipt-slh-dsa-192s.pub"
 
 
 def canonical(payload: dict) -> bytes:
@@ -67,6 +68,20 @@ def check_pq(payload: dict, sig_b64: str) -> bool:
         return False
 
 
+def check_hbs(payload: dict, sig_b64: str) -> bool:
+    """SLH-DSA-SHA2-192s over the same canonical bytes. Hash-based, no lattice assumption."""
+    try:
+        from pqcrypto.sign import slh_dsa_sha2_192s
+    except ImportError as exc:
+        raise SystemExit(f"this record carries a hash-based signature and verifying it requires pqcrypto: {exc}") from exc
+    if not PUB_HBS.exists():
+        raise SystemExit(f"hash-based public key missing at {PUB_HBS}")
+    try:
+        return slh_dsa_sha2_192s.verify(PUB_HBS.read_bytes(), canonical(payload), base64.b64decode(sig_b64)) is None
+    except Exception:
+        return False
+
+
 def check_remote(subject: dict):
     """True if the subject commit is on GitHub, False if absent, None if unknown.
 
@@ -102,10 +117,14 @@ def main(argv: list) -> int:
         payload, sig = env["payload"], env["signature"]
         alg = sig.get("alg", "ed25519")
         ok_ed = check_signature(payload, sig["sig_b64"])
-        if sig.get("pq_sig_b64"):
-            ok_pq = check_pq(payload, sig["pq_sig_b64"])
-            ok_sig = ok_ed and ok_pq
-            sig_detail = f"alg={alg} ed25519={ok_ed} ml_dsa_65={ok_pq}"
+        if sig.get("pq_sig_b64") or sig.get("hbs_sig_b64"):
+            ok_pq = check_pq(payload, sig["pq_sig_b64"]) if sig.get("pq_sig_b64") else None
+            ok_hbs = check_hbs(payload, sig["hbs_sig_b64"]) if sig.get("hbs_sig_b64") else None
+            halves = [ok_ed, ok_pq, ok_hbs]
+            ok_sig = all(h for h in halves if h is not None)
+            sig_detail = (f"alg={alg} ed25519={ok_ed}"
+                          + (f" ml_dsa_65={ok_pq}" if ok_pq is not None else "")
+                          + (f" slh_dsa_192s={ok_hbs}" if ok_hbs is not None else ""))
         else:
             ok_sig = ok_ed
             sig_detail = f"alg={alg} (classical-only record)"

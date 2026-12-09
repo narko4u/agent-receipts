@@ -22,9 +22,11 @@ import tempfile
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 KEY = pathlib.Path(os.environ.get("RECEIPT_KEY", str(pathlib.Path.home() / ".hermes/keys/receipt-signing.pem")))
 KEY_PQ = pathlib.Path(os.environ.get("RECEIPT_PQ_KEY", str(pathlib.Path.home() / ".hermes/keys/receipt-ml-dsa-65.key")))
+KEY_HBS = pathlib.Path(os.environ.get("RECEIPT_HBS_KEY", str(pathlib.Path.home() / ".hermes/keys/receipt-slh-dsa-192s.key")))
 KEY_ID = "receipt-signing-v1"
 KEY_PQ_ID = "receipt-ml-dsa-65-v1"
-ALG = "ed25519+ml-dsa-65"
+KEY_HBS_ID = "receipt-slh-dsa-192s-v1"
+ALG = "ed25519+ml-dsa-65+slh-dsa-192s"
 
 
 def canonical(payload: dict) -> bytes:
@@ -63,6 +65,22 @@ def sign_pq(payload: dict) -> str:
     return base64.b64encode(signature).decode("ascii")
 
 
+def sign_hbs(payload: dict) -> str:
+    """SLH-DSA-SHA2-192s over the same canonical bytes.
+
+    A hash-based signature rests on no structured assumption, so it survives a break
+    in the lattice problems ML-DSA depends on. Same category as ML-DSA-65, larger
+    signature, and at one record a day the cost is irrelevant.
+    """
+    try:
+        from pqcrypto.sign import slh_dsa_sha2_192s
+    except ImportError as exc:  # pragma: no cover - environment guard
+        raise SystemExit(f"hash-based signing requires pqcrypto: {exc}") from exc
+    if not KEY_HBS.exists():
+        raise SystemExit(f"SLH-DSA signing key missing at {KEY_HBS}; refusing to issue a partial record")
+    return base64.b64encode(slh_dsa_sha2_192s.sign(KEY_HBS.read_bytes(), canonical(payload))).decode("ascii")
+
+
 def receipts() -> list:
     return sorted((ROOT / "receipts").glob("*.json"))
 
@@ -91,6 +109,9 @@ def append(payload: dict) -> pathlib.Path:
             "pq_alg": "ml-dsa-65",
             "pq_key_id": KEY_PQ_ID,
             "pq_sig_b64": sign_pq(payload),
+            "hbs_alg": "slh-dsa-sha2-192s",
+            "hbs_key_id": KEY_HBS_ID,
+            "hbs_sig_b64": sign_hbs(payload),
         },
     }
     day = payload["issued_at"][:10]
