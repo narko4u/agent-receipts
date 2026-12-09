@@ -17,6 +17,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import urllib.error
 import urllib.request
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -44,14 +45,26 @@ def check_signature(payload: dict, sig_b64: str) -> bool:
         return done.returncode == 0
 
 
-def check_remote(subject: dict) -> bool:
+def check_remote(subject: dict):
+    """True if the subject commit is on GitHub, False if absent, None if unknown.
+
+    An unauthenticated 403 is a rate limit, not evidence of absence. Reporting it as
+    False would put a wrong claim inside a signed receipt's audit trail.
+    """
     url = f"https://api.github.com/repos/{subject['repo']}/commits/{subject['commit']}"
     req = urllib.request.Request(url, headers={"Accept": "application/vnd.github+json", "User-Agent": "agent-receipts-verify"})
     try:
         with urllib.request.urlopen(req, timeout=20) as r:
             return r.status == 200
+    except urllib.error.HTTPError as exc:
+        if exc.code == 403:
+            return None
+        if exc.code == 404:
+            return False
+        return None
     except Exception:
-        return False
+        return None
+
 
 
 def main(argv: list) -> int:
@@ -70,7 +83,8 @@ def main(argv: list) -> int:
         seq_ok = payload.get("seq") == prev_seq + 1
         extra = ""
         if want_gh:
-            extra = f" commit_exists={check_remote(payload['subject'])}"
+            remote = check_remote(payload["subject"])
+            extra = " commit_exists=" + ("unknown" if remote is None else str(remote))
         verdict = "OK" if (ok_sig and chain_ok and seq_ok) else "FAIL"
         if verdict == "FAIL":
             failures += 1
