@@ -43,8 +43,8 @@ key is held at mode 0600 outside this repository.
 
 ## Hybrid signatures
 
-From record 47 (2026-12-11) every record carries three signatures over the same
-canonical payload: Ed25519, ML-DSA-65 and SLH-DSA-SHA2-192s. All must verify. The second exists so
+From record 47 (2026-12-11) every record carries two signatures over the same
+canonical payload: Ed25519 and ML-DSA-65. Both must verify. The second exists so
 the authorship claim outlives the retirement of the classical algorithm; it is
 not a fallback and a record cannot be issued with one half missing.
 
@@ -58,8 +58,6 @@ python -m venv .venv && .venv/bin/pip install pqcrypto
 .venv/bin/python tools/verify.py
 ```
 
-`keys/receipt-ml-dsa-65.pub`, ML-DSA-65, key id `receipt-ml-dsa-65-v1`.
-`keys/receipt-slh-dsa-192s.pub`, SLH-DSA-SHA2-192s (FIPS 205, category 3,
-hash-based), key id `receipt-slh-dsa-192s-v1`, 16,224-byte signature. The
+`keys/receipt-ml-dsa-65.pub`, ML-DSA-65, key id `receipt-ml-dsa-65-v1`. The
 private half is held at mode 0600 outside this repository. A machine without
 pqcrypto fails loudly rather than reporting the classical half as sufficient.
