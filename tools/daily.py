@@ -16,6 +16,7 @@ import json
 import pathlib
 import platform
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
@@ -26,9 +27,47 @@ import receipt  # noqa: E402
 
 SUBJECT_REPO = "narko4u/witnessos-verifier"
 SUBJECT_TREE = pathlib.Path("/home/vault/work/witnessos-verifier")
-BASE_PYTHON = "/home/vault/work/witnessos-verifier/.venv/bin/python"
 RECIPE = "python -m venv .venv && .venv/bin/pip install -e . pytest && .venv/bin/python -m pytest -q"
 TZ = dt.timezone(dt.timedelta(hours=10))  # Australia/Brisbane, no daylight saving
+
+# A venv's bin/python is a symlink chain and a bad one silently produces a half-built
+# environment: pip lands, python does not, and the failure only surfaces three steps later.
+# Use a real interpreter and refuse to continue unless the new venv actually runs.
+BASE_PYTHON_CANDIDATES = [
+    "/usr/bin/python3.13",
+    "/usr/bin/python3.12",
+    "/home/vault/miniconda3/bin/python3.13",
+]
+
+
+def base_python() -> str:
+    for candidate in BASE_PYTHON_CANDIDATES:
+        path = pathlib.Path(candidate)
+        if not path.exists():
+            continue
+        probe = subprocess.run([candidate, "-c", "import sys;print(sys.version_info[:2])"],
+                               capture_output=True, text=True)
+        if probe.returncode == 0:
+            return candidate
+    raise SystemExit("no usable base interpreter among " + ", ".join(BASE_PYTHON_CANDIDATES))
+
+
+def make_venv(tree: pathlib.Path) -> pathlib.Path | None:
+    venv = tree / ".venv"
+    for attempt in (1, 2):
+        built = run([base_python(), "-m", "venv", str(venv)], timeout=300)
+        interpreter = venv / "bin/python"
+        if built.returncode == 0 and interpreter.exists():
+            probe = run([str(interpreter), "-V"])
+            if probe.returncode == 0:
+                return venv
+        detail = (built.stderr or built.stdout or "").strip()[-300:]
+        print(f"venv attempt {attempt} failed rc={built.returncode} stderr={detail!r} "
+              f"python_exists={interpreter.exists()}")
+        if venv.exists():
+            shutil.rmtree(venv, ignore_errors=True)
+    return None
+
 
 
 def run(cmd, cwd=None, env=None, timeout=600):
@@ -54,9 +93,12 @@ def main() -> int:
     sha = run(["git", "rev-parse", "HEAD"], SUBJECT_TREE).stdout.strip()
     with tempfile.TemporaryDirectory() as tmp:
         tree = export_commit(sha, pathlib.Path(tmp))
-        venv = tree / ".venv"
-        run([BASE_PYTHON, "-m", "venv", str(venv)], timeout=300)
+        venv = make_venv(tree)
+        if venv is None:
+            print("venv creation failed twice, refusing to write a receipt")
+            return 1
         install = run([str(venv / "bin/pip"), "install", "-q", "-e", ".", "pytest"], cwd=tree, timeout=900)
+
         if install.returncode != 0:
             print("install failed:", install.stdout[-400:], install.stderr[-400:])
             return 1

@@ -23,6 +23,8 @@ fi
 
 if [ -f "queue/$day.posted" ]; then
   status="already posted id=$(cat "queue/$day.posted")"
+elif [ "${POST_ENABLED:-0}" != "1" ]; then
+  status="not posted: awaiting approval (set POST_ENABLED=1 to publish)"
 else
   python3 tools/post.py "queue/$day.txt" >> logs/post.log 2>&1
   rc=$?
