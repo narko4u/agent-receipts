@@ -1,0 +1,41 @@
+{
+  "payload": {
+    "agent": "sovereign",
+    "claims": [
+      {
+        "environment": {
+          "platform": "linux",
+          "python": "3.12.3"
+        },
+        "kind": "test_suite",
+        "observed": {
+          "exit_code": 0,
+          "failed": 0,
+          "passed": 347,
+          "skipped": 0
+        },
+        "recipe": "python -m venv .venv && .venv/bin/pip install -e . pytest && .venv/bin/python -m pytest -q",
+        "scope": "clean export of the commit, fresh virtual environment, no working tree changes"
+      }
+    ],
+    "issued_at": "2026-12-25T07:01:09+10:00",
+    "issuer": "Security Division, Empire Labs Pty Ltd",
+    "limits": "This record states what the agent observed at that commit. It does not prove the software is correct, complete or secure, and it says nothing about any other commit.",
+    "prev": "sha256:f8ecdef5d17e55081eaefcb112b4ea4f34de4619be69dd611a2522bbc90c184e",
+    "schema": "agent-receipt/v1",
+    "seq": 61,
+    "subject": {
+      "commit": "49b302a5e9dc20ce80b2ff5ffd28f27150703fad",
+      "repo": "narko4u/witnessos-verifier",
+      "url": "https://github.com/narko4u/witnessos-verifier/commit/49b302a5e9dc20ce80b2ff5ffd28f27150703fad"
+    }
+  },
+  "signature": {
+    "alg": "ed25519+ml-dsa-65",
+    "key_id": "receipt-signing-v1",
+    "pq_alg": "ml-dsa-65",
+    "pq_key_id": "receipt-ml-dsa-65-v1",
+    "pq_sig_b64": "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",
+    "sig_b64": "wky4VhpJlHOLkAtTx1uNejC50qZ/nXcbJOTYMbWSsOj4U1TFBf4ujyREiqOtEA/jT3/PY6t8b2f1bh4OvCtTAg=="
+  }
+}
